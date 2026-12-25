@@ -27,6 +27,14 @@ pnpm run build
 
 CI runs exactly these on Node 20. If they pass locally they pass there.
 
+CI then packs the real tarball from a tree with no `dist/` and uses it as a stranger would:
+
+```sh
+rm -rf dist && pnpm run smoke:pack
+```
+
+`npm pack` runs `prepack`, which checks that TypeScript is installed, builds, and refuses to pack a build missing its `bin` entry or any compiled module. The smoke script then inspects the archive, installs it into an empty project with lifecycle scripts disabled, and runs `pause`, `resume`, `list`, `handoff` and linked-worktree discovery with a throwaway `HOME`. Installing the tarball resolves its runtime dependencies from your npm registry or cache, so this one step is not offline. Its content checks are defense in depth, not a secret scan: read the `npm pack` file list before any release. Nothing is published.
+
 ### Tests never touch the network
 
 Provider tests run against a stub HTTP server, and `test/helpers/fixture-repo.ts` builds throwaway git repos with controllable mtimes. You do not need an API key to work on this, and a test that requires one will not be merged — a suite that only passes with credentials is a suite most contributors cannot run.

@@ -87,6 +87,8 @@ export interface Session extends CapturedState {
   analysis: Analysis | null;
   /** human-readable reason the analysis is missing */
   analysisError: string | null;
+  /** Explicit local-only capture; absent on historical checkpoints. */
+  analysisStatus?: "local-only";
   /**
    * How the pause was initiated. Automatic captures far outnumber deliberate
    * ones, so `list` needs to tell them apart or the pause you are looking for
