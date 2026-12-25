@@ -59,18 +59,14 @@ jobs:
 
       # And through the bin shim, from a packed tarball installed into a
       # separate project — the full path between `npm install` and a working
-      # command.
-      - name: Install the packed tarball and run the linked binary
+      # command. dist/ is deleted first: a fresh checkout has none, and
+      # `npm pack` once shipped an empty package from exactly that state.
+      # The smoke test installs with lifecycle scripts disabled and runs
+      # pause, resume, list, handoff and linked-worktree discovery.
+      - name: Pack from a clean tree, install the tarball and run the binary
         run: |
-          set -e
-          TGZ="$PWD/$(npm pack --silent)"
-          TRIAL=$(mktemp -d)
-          cd "$TRIAL"
-          npm init -y >/dev/null 2>&1
-          npm install --silent "$TGZ"
-          test -x node_modules/wherewasi/dist/cli.js || { echo "packed entry point is not executable"; exit 1; }
-          ./node_modules/.bin/wherewasi --version
-          ./node_modules/.bin/wherewasi --help >/dev/null
+          rm -rf dist
+          pnpm run smoke:pack
 
       # We generate shell code for four shells, and unit tests can only assert
       # that strings contain substrings. The fish snippet shipped as a syntax

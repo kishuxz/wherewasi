@@ -6,8 +6,10 @@
 Returning to a task after an interruption means rebuilding the mental model behind the files: the goal, the suspected cause, what failed, and what to try next. `wherewasi` saves a checkpoint of that state before you walk away and hands it back when you return or switch coding agents.
 
 ```sh
-npx wherewasi pause "auth token refresh still failing"
+wherewasi pause "auth token refresh still failing"
 ```
+
+Not on npm yet: [Install](#install) shows how to run it today from a source checkout or a locally packed tarball. `npx wherewasi` will work only after the first npm release.
 
 One run: a dirty tree mid-task, a failing test suite piped into `pause`, then `resume` reconstructing the goal, the blocker, and what to do next.
 
@@ -136,24 +138,39 @@ No API key is required for a local endpoint. Check the model's available context
 
 ## Install
 
-The npm package is not published yet. From a local checkout:
+The npm package is **not published yet**; `npm install wherewasi` does not work today. Node.js 20+ is required. Two ways work now:
+
+**A. Run from a source checkout** (no global install). Needs pnpm and Git:
 
 ```sh
-pnpm install
+git clone https://github.com/kishuxz/wherewasi.git
+cd wherewasi
+pnpm install --frozen-lockfile
 pnpm build
-node dist/cli.js pause "what you were doing"
+export WHEREWASI_CLI="$PWD/dist/cli.js"    # absolute path; quote it, it may contain spaces
+
+cd "/path/to/your project"
+node "$WHEREWASI_CLI" --version
+node "$WHEREWASI_CLI" pause "what you were doing"
 ```
 
-After the first npm release:
+Wherever this README says `wherewasi`, run `node "$WHEREWASI_CLI"` instead.
+
+**B. Install a local tarball** as a real `wherewasi` command, from the same checkout after `pnpm install --frozen-lockfile`. `npm pack` builds `dist/` itself and refuses to pack an incomplete build:
+
+```sh
+cd "/absolute/path/to/wherewasi"
+PACK_DIR="$(mktemp -d)"
+npm pack --pack-destination "$PACK_DIR"
+npm install --global --ignore-scripts "$PACK_DIR"/wherewasi-*.tgz
+wherewasi --version
+```
+
+**C. After the first npm release** (pending — these do not work yet):
 
 ```sh
 npx wherewasi pause          # zero install
-```
-
-Or keep it on `$PATH`:
-
-```sh
-npm install -g wherewasi
+npm install -g wherewasi     # keep it on $PATH
 ```
 
 ### Then point it at a model
