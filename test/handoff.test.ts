@@ -46,6 +46,8 @@ describe("portable task handoff", () => {
     expect(handoff?.verification.status).toBe("changed");
     expect(formatHandoff(handoff!)).toContain("Check the current repository state");
     expect(formatHandoff(handoff!)).toContain("## Agent note (claude-code)");
+    expect(formatHandoff(handoff!)).toContain("Saved Git: main");
+    expect(formatHandoff(handoff!)).toContain("Current Git: codex-task");
   });
 
   it("detects edits made after the checkpoint even when Git status names the same file", async () => {
@@ -71,6 +73,10 @@ describe("portable task handoff", () => {
     expect(handoff?.verification.reasons).toContain(
       "Tracked changes or Git status differ from this checkpoint.",
     );
+    const text = formatHandoff(handoff!);
+    expect(text).toContain("Saved Git:");
+    expect(text).toContain("Current Git:");
+    expect(text).toContain("Tracked changes or Git status differ");
   });
 
   it("does not claim unchanged untracked file contents are verified", async () => {

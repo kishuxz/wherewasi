@@ -190,7 +190,13 @@ describe("formatList", () => {
   });
 
   it("explains itself when empty", () => {
-    expect(formatList([], opts)).toContain("No pauses saved for this repo yet");
+    expect(formatList([], opts)).toContain("No checkpoints in this worktree");
+    expect(formatList([], { ...opts, elsewhere: 1 })).toContain(
+      "1 checkpoint available in another worktree",
+    );
+    expect(formatList([], { ...opts, elsewhere: 2 })).toContain(
+      "2 checkpoints available in other worktrees",
+    );
   });
 });
 
@@ -299,27 +305,11 @@ describe("keylessGuidance", () => {
   const first = keylessGuidance({ firstRun: true, color: false });
   const later = keylessGuidance({ firstRun: false, color: false });
 
-  it("leads with the local path on a first run", () => {
-    expect(first.indexOf("Fully local")).toBeGreaterThan(-1);
-    // The zero-key option must come before the one that needs an account.
-    expect(first.indexOf("Fully local")).toBeLessThan(first.indexOf("Hosted"));
-  });
-
-  it("gives a runnable local setup, not a pointer to docs", () => {
-    expect(first).toContain("ollama pull qwen2.5:7b");
-    expect(first).toContain("WHEREWASI_BASE_URL=http://localhost:11434/v1");
-    expect(first).toContain("WHEREWASI_MODEL=qwen2.5:7b");
-  });
-
-  it("states the quality tradeoff rather than implying local is strictly better", () => {
-    expect(first).toContain("privacy against quality");
-    expect(first).toContain("weaker analysis");
-  });
-
-  it("stays terse after the first run", () => {
-    expect(later).not.toContain("ollama pull");
-    expect(later).toContain("WHEREWASI_API_KEY");
-    expect(later.split("\n").length).toBeLessThan(first.split("\n").length);
+  it("points to help once without setup or marketing claims", () => {
+    expect(first).toContain("optional model setup");
+    expect(first).toContain("wherewasi --help");
+    expect(first).not.toContain("ollama pull");
+    expect(later).toBe("");
   });
 
   it("never claims a key is required", () => {
