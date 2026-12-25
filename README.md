@@ -136,6 +136,12 @@ No API key is required for a local endpoint. Check the model's available context
 
 ---
 
+## Agent skill for Agensi and local agent workflows
+
+The [WhereWasI skill](skills/wherewasi/SKILL.md) guides terminal-capable coding agents through local checkpoints and Git-aware handoffs. It works with the existing CLI; the skill ZIP does not install the CLI or sync checkpoint files. Install the CLI as described in [Install](#install), then ask your agent “Where was I?” or “Save my progress before I switch agents.” The skill uses local-only capture by default and asks agents to verify current files before trusting saved context.
+
+For the draft marketplace listing, installation, package verification and limitations, see [Agensi docs](docs/agensi/listing.md). Generate the review ZIP with `python3 scripts/package-agensi.py`; it writes to `.context/wherewasi-agensi.zip`. No Agensi listing is live yet.
+
 ## Install
 
 The npm package is **not published yet**; `npm install wherewasi` does not work today. Node.js 20+ is required. Two ways work now:
