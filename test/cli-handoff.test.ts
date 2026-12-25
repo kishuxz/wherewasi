@@ -132,7 +132,7 @@ describe("installed-style CLI handoff", () => {
     const session = (await listSessions(repo.dir, { home: home.dir }))[0];
     expect(session?.analysis).toBeNull();
     expect(session?.analysisError).toContain("hosted analysis withheld");
-    await execFileAsync(
+    const localPause = await execFileAsync(
       CLI,
       [SOURCE, "pause", "--tag", "local", "investigate expiry", "--local-only"],
       {
@@ -141,6 +141,82 @@ describe("installed-style CLI handoff", () => {
       },
     );
     const latest = (await listSessions(repo.dir, { home: home.dir }))[0];
-    expect(latest?.analysisError).toContain("hosted analysis disabled");
+    expect(localPause.stdout).toContain("Mode       Local only");
+    expect(localPause.stdout).not.toContain("Analysis unavailable");
+    expect(latest?.analysisError).toBeNull();
+    expect(latest?.analysisStatus).toBe("local-only");
+  });
+
+  it("reports an intentional local-only save without model failure, including with no key", async () => {
+    const repo = await FixtureRepo.create();
+    cleanups.push(() => repo.cleanup());
+    await repo.write("app.ts", "export const retry = false;\n");
+    await repo.commit("base");
+    await repo.write("app.ts", "export const retry = true;\n");
+    const home = await tempHome();
+    cleanups.push(home.cleanup);
+    const env = {
+      ...process.env,
+      HOME: home.dir,
+      WHEREWASI_LOCAL_ONLY: "1",
+      WHEREWASI_API_KEY: "",
+      GROQ_API_KEY: "",
+      ANTHROPIC_API_KEY: "",
+    };
+    const run = (args: string[]) => execFileAsync(CLI, [SOURCE, ...args], { cwd: repo.dir, env });
+    const saved = await run(["pause", "--no-session", "--tag", "auth-fix", "Retry enabled"]);
+    expect(saved.stdout).toContain("Checkpoint saved · auth-fix");
+    expect(saved.stdout).toContain("Mode       Local only");
+    expect(saved.stdout).toContain("Changed    1 file");
+    expect(saved.stdout).not.toMatch(/API key|Analysis unavailable|ollama/i);
+    const session = (await listSessions(repo.dir, { home: home.dir }))[0];
+    expect(session?.note).toBe("Retry enabled");
+    expect(session?.git.diff).toContain("retry = true");
+    expect(session?.analysisError).toBeNull();
+    expect(session?.analysisStatus).toBe("local-only");
+    const resumed = await run(["resume", "auth-fix"]);
+    expect(resumed.stdout).toContain("Model analysis intentionally disabled (local only)");
+    expect(resumed.stdout).not.toContain("Raw state only");
+    const handoff = JSON.parse((await run(["handoff", "auth-fix", "--json"])).stdout);
+    expect(handoff.analysisStatus).toBe("local-only");
+    expect(handoff.analysisError).toBeNull();
+    expect((await run(["handoff", "auth-fix"])).stdout).toContain("intentionally disabled");
+    const withoutLocalMode = await execFileAsync(
+      CLI,
+      [SOURCE, "pause", "--no-session", "--tag", "missing-model", "note"],
+      { cwd: repo.dir, env: { ...env, WHEREWASI_LOCAL_ONLY: "" } },
+    );
+    expect(withoutLocalMode.stdout).toContain("Analysis unavailable: no API key set");
+    expect(withoutLocalMode.stdout).not.toContain("Mode       Local only");
+  });
+
+  it("does not put arbitrary tags into copyable commands", async () => {
+    const repo = await FixtureRepo.create();
+    cleanups.push(() => repo.cleanup());
+    await repo.write("app.ts", "base\n");
+    await repo.commit("base");
+    const home = await tempHome();
+    cleanups.push(home.cleanup);
+    const { stdout } = await execFileAsync(
+      CLI,
+      [SOURCE, "pause", "--local-only", "--no-session", "--tag", "unsafe;echo hi", "note"],
+      { cwd: repo.dir, env: { ...process.env, HOME: home.dir, WHEREWASI_API_KEY: "" } },
+    );
+    expect(stdout).toContain("Checkpoint saved · unsafe;echo hi");
+    expect(stdout).not.toContain("wherewasi resume unsafe;echo hi");
+  });
+
+  it("opens help with the Git, agent, worktree and local-only workflow", async () => {
+    const { stdout } = await execFileAsync(CLI, [SOURCE, "--help"], {
+      env: { ...process.env, NO_COLOR: "1" },
+    });
+    expect(stdout).toContain("Git-aware development checkpoints");
+    expect(stdout).toContain("coding agents");
+    expect(stdout).toContain("linked Git worktrees");
+    expect(stdout).toContain("WHEREWASI_LOCAL_ONLY=1");
+    expect(stdout).toContain("wherewasi pause --local-only");
+    expect(stdout).toContain("wherewasi resume auth-fix");
+    expect(stdout).toContain("wherewasi list --all-worktrees");
+    expect(stdout).toContain("wherewasi handoff auth-fix --json");
   });
 });

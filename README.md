@@ -116,7 +116,7 @@ Your checkpoints are stored locally. When you configure a hosted model, the sele
 - **No account, telemetry, or remote service.** Normal CLI commands run and exit. If you opt into the local MCP integration, your agent host keeps its stdio child process running while connected.
 - **Only analysis uses the configured inference endpoint.** `resume`, `list`, and `handoff` do not call it. A provider may retry a failed request.
 - **Best-effort redaction** catches common key shapes and assignments before analysis and storage. It cannot guarantee removal of every credential or sensitive code. Review what you capture before using a hosted endpoint. ([Tests](https://github.com/kishuxz/wherewasi/blob/main/test/redact.test.ts).)
-- **First hosted request is reviewed.** An interactive `pause` prints the exact system and user prompt content and asks before sending from this repository to a hosted endpoint. Automatic and noninteractive pauses save raw state without hosted analysis until that approval exists. Decline to keep the checkpoint local, or use `--local-only` / `WHEREWASI_LOCAL_ONLY=1` to disable hosted analysis for a pause or session. A local model endpoint needs no hosted approval.
+- **First hosted request is reviewed.** An interactive `pause` prints the exact system and user prompt content and asks before sending from this repository to a hosted endpoint. Automatic and noninteractive pauses save raw state without hosted analysis until that approval exists. Decline to keep the checkpoint local, or use `--local-only` / `WHEREWASI_LOCAL_ONLY=1` to disable model analysis for a pause or session. A local model endpoint needs no hosted approval.
 - **Older checkpoint permissions can be checked.** `wherewasi privacy` reports broad permissions; `wherewasi privacy --fix-permissions` tightens existing checkpoint directories and JSON files without following symlinks.
 - **No key? It still works.** `pause` captures and stores everything; `resume` prints the raw state.
 
@@ -130,7 +130,7 @@ export WHEREWASI_MODEL=qwen2.5:7b     # ollama pull qwen2.5:7b
 wherewasi pause "still chasing the token refresh"
 ```
 
-No API key is required for a local endpoint. This is verified, not theoretical — but read the model-size floor under **Known limits** first, because a 7B model produces noticeably weaker analysis.
+No API key is required for a local endpoint. Check the model's available context window and output against your project's needs.
 
 ---
 
@@ -168,13 +168,13 @@ export WHEREWASI_BASE_URL=http://localhost:11434/v1
 export WHEREWASI_MODEL=qwen2.5:7b
 ```
 
-**Hosted, if you want the sharper analysis** — any OpenAI-compatible endpoint; the default is Groq's free tier running a 120B model:
+**Hosted** — configure a supported endpoint and its API key:
 
 ```sh
 export WHEREWASI_API_KEY=...
 ```
 
-Both are real options, and the tradeoff is honest: a 7B local model is noticeably weaker than a 120B hosted one (see [Known limits](#known-limits)). Pick privacy or pick quality — the tool does not care, and `pause` tells you how to set either up the first time you run it without a key.
+Model setup is optional. Use `--local-only` to save notes and Git state without model analysis, even when an endpoint is configured.
 
 On the first hosted `pause` for a repository and endpoint, review the printed prompt and approve it from an interactive terminal. Do this before piping a test run into `pause`: piped stdin is noninteractive, so a first piped pause keeps the raw checkpoint and makes no hosted request. `WHEREWASI_LOCAL_ONLY=1` keeps future pauses local even if a hosted key is configured.
 
@@ -182,7 +182,7 @@ On the first hosted `pause` for a repository and endpoint, review the printed pr
 
 ## Configuring the model
 
-Three environment variables. Defaults get you running on Groq's free tier.
+Three environment variables configure optional model analysis. Check your provider's current terms and limits.
 
 | variable             | default                          | notes                             |
 | -------------------- | -------------------------------- | --------------------------------- |
@@ -246,7 +246,7 @@ Prints the most recent pause: summary, hypothesis, ruled-out list, working set w
 
 Reads a task checkpoint for a human or coding agent. Unlike `resume`, it follows the same Git repository across linked worktrees. It prints the developer note, the model's reconstruction (clearly labeled), the saved Git revision, and whether the current tracked changes still match. `--json` emits a versioned object for tools. A `changed` or `unverified` result means the receiver must inspect the current files before continuing.
 
-To move a task from Claude Code to Codex, save it under a tag, then ask Codex to run the handoff command in the same repo or a linked worktree:
+To find a task saved in another worktree, run `wherewasi list --all-worktrees`. To move a task from Claude Code to Codex, save it under a tag, then ask Codex to run the handoff command in the same repo or a linked worktree:
 
 ```sh
 wherewasi pause --tag token-refresh --actor claude-code --with-session "refresh still fails after expiry"
@@ -308,7 +308,7 @@ A tagged pause anchors its file scan to your last pause **with the same tag**. A
 
 ### `wherewasi status`
 
-`resume` and `list` are both scoped to one repo. Neither can answer _"what am I in the middle of?"_, because with several worktrees and a couple of agents running, that question spans repos.
+`resume` and `list` are both scoped to one worktree of one repo. Neither can answer _"what am I in the middle of?"_, because with several worktrees and a couple of agents running, that question spans repos.
 
 ```console
 $ wherewasi status
@@ -339,9 +339,11 @@ wherewasi status --json     # for scripting
 wherewasi status --prune    # drop context for repos that are gone (asks first; --yes to skip)
 ```
 
-### `wherewasi list`
+### `wherewasi list [--all-worktrees]`
 
-Recent pauses for this repo: when, branch, first line of the summary. Automatic captures are marked `⟳`, so the pause you deliberately made stays findable.
+Recent pauses for this worktree: when, branch, first line of the summary. Automatic captures are marked `⟳`, so the pause you deliberately made stays findable.
+
+`--all-worktrees` lists the same repository's checkpoints from every linked worktree — the set `handoff` reads from — with the worktree each came from, so you can find a tag saved elsewhere without knowing it in advance. A worktree that has since been removed is marked `(missing)`. Repository identity is Git's common directory: independent clones and unrelated repositories never appear, even with the same remote. When the current worktree has nothing saved but its siblings do, plain `list` says so and points at the flag.
 
 ---
 

@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- `list --all-worktrees` shows checkpoints from every linked worktree of the repository, matching what `handoff` can read, and marks removed worktrees. Plain `list` stays scoped to the current worktree, but when it is empty and sibling worktrees have checkpoints it says so instead of looking empty.
 - MCP `update_task` appends an explicit agent checkpoint using the `checkpointId` from `get_handoff`; stale updates fail, and simultaneous writes to the same task are serialized across linked worktrees.
 - First hosted analysis previews its exact prompt in an interactive terminal and requires endpoint-specific approval; headless and automatic captures save raw state until approved. `pause --local-only` and `WHEREWASI_LOCAL_ONLY=1` suppress hosted analysis.
 - `privacy [--fix-permissions]` audits and optionally tightens modes of existing checkpoint files and directories, skipping symlinks.
