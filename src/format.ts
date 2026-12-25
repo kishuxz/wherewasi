@@ -273,6 +273,11 @@ function formatRawState(session: Session, paint: ReturnType<typeof makePaint>): 
   }
 
   const reason = session.analysisError ?? "no analysis was recorded";
+  if (session.analysisStatus === "local-only") {
+    out.push(paint("  Model analysis intentionally disabled (local only).", "dim"));
+    out.push("");
+    return out;
+  }
   out.push(paint(`  ⚠ Raw state only — ${reason}.`, "yellow"));
 
   // Only offer the credential fix when the credential is what failed. Telling
@@ -329,51 +334,36 @@ export function provenanceLine(session: Session): string {
   return `inferred from ${sources.join(" and ")}`;
 }
 
-/**
- * Shown after a keyless `pause`. The full block prints only on a genuine first
- * run; every later keyless pause gets the one-liner.
- *
- * The local path leads because it is the stronger claim — no key, no account,
- * nothing leaving the machine — and because pointing a first-time user at a
- * vendor signup is where onboarding loses them. The quality tradeoff is stated
- * outright rather than buried: a small local model really is worse (#26), and
- * discovering that later feels like the tool failing.
- */
+/** Short diagnostic for a pause without a configured model. */
 export function keylessGuidance(opts: { firstRun: boolean; color?: boolean }): string {
   const paint = makePaint(opts.color ?? colorsEnabled());
-
-  if (!opts.firstRun) {
-    return `    ${paint("Raw state only. Set WHEREWASI_API_KEY, or point WHEREWASI_BASE_URL at a", "yellow")}\n${paint("    local model, to capture the reasoning too.", "yellow")}\n`;
-  }
-
-  const out = [
-    `    ${paint("Saved as raw state — the files and the diff, but not the reasoning", "yellow")}`,
-    `    ${paint("behind them. To get that, point wherewasi at a model:", "yellow")}`,
-    "",
-    `    ${paint("Fully local", "bold")} ${paint("— no key, no account, nothing leaves your machine:", "dim")}`,
-    "",
-    `      ${paint("ollama pull qwen2.5:7b", "cyan")}`,
-    `      ${paint("export WHEREWASI_BASE_URL=http://localhost:11434/v1", "cyan")}`,
-    `      ${paint("export WHEREWASI_MODEL=qwen2.5:7b", "cyan")}`,
-    "",
-    `    ${paint("Hosted", "bold")} ${paint("— any OpenAI-compatible endpoint; the default free tier runs a", "dim")}`,
-    `    ${paint("120B model:", "dim")}`,
-    "",
-    `      ${paint("export WHEREWASI_API_KEY=...", "cyan")}`,
-    "",
-    `    ${paint("Both work. A 7B local model gives noticeably weaker analysis than a", "dim")}`,
-    `    ${paint("120B hosted one, so the choice is privacy against quality.", "dim")}`,
-  ];
-  return `${out.join("\n")}\n`;
+  return opts.firstRun
+    ? `    ${paint("See wherewasi --help for optional model setup.", "yellow")}\n`
+    : "";
 }
 
 export function formatList(
   sessions: Session[],
-  opts: { now?: number; color?: boolean } = {},
+  opts: {
+    now?: number;
+    color?: boolean;
+    /** Repository-wide view: names the worktree each checkpoint came from. */
+    worktreeOf?: (session: Session) => string;
+    /** Checkpoints saved in this repository's other worktrees (worktree view only). */
+    elsewhere?: number;
+  } = {},
 ): string {
   const paint = makePaint(opts.color ?? colorsEnabled());
   if (!sessions.length) {
-    return `\n  No pauses saved for this repo yet. Run ${paint("wherewasi pause", "cyan")} before you step away.\n\n`;
+    if (opts.worktreeOf) {
+      return `\n  No pauses saved for this repository's worktrees yet. Run ${paint("wherewasi pause", "cyan")} before you step away.\n\n`;
+    }
+    if (!opts.elsewhere)
+      return `\n  No checkpoints in this worktree. Run ${paint("wherewasi pause", "cyan")} before you step away.\n\n`;
+    // `list` is scoped to this worktree; say so rather than look empty when
+    // the repository's other worktrees hold checkpoints `handoff` can read.
+    const count = `${opts.elsewhere} checkpoint${opts.elsewhere === 1 ? "" : "s"}`;
+    return `\n  No checkpoints in this worktree.\n  ${count} available in ${opts.elsewhere === 1 ? "another worktree" : "other worktrees"}.\n  Run: ${paint("wherewasi list --all-worktrees", "cyan")}\n\n`;
   }
 
   const rows = sessions.map((s) => {
@@ -418,10 +408,12 @@ export function formatList(
   out.push(
     `  ${paint(clip("WHEN", whenW), "dim")}  ${paint(clip("BRANCH", branchW), "dim")}  ${tagCol("TAG", false)}${anyAuto ? "  " : ""}${paint("SUMMARY", "dim")}`,
   );
-  for (const r of rows) {
+  for (const [index, r] of rows.entries()) {
     out.push(
       `  ${clip(r.when, whenW)}  ${paint(clip(r.branch, branchW), "cyan")}  ${tagCol(r.tag, true)}${mark(r.auto)}${clip(r.summary, 60).trimEnd()}`,
     );
+    // Paths are not clipped: a worktree is only useful if it can be found.
+    if (opts.worktreeOf) out.push(`    ${paint(opts.worktreeOf(sessions[index]!), "dim")}`);
   }
   if (anyAuto) {
     out.push("");

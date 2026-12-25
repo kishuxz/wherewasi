@@ -14,10 +14,19 @@ export class CheckpointConflictError extends Error {
   }
 }
 
-async function sessionsForRepository(cwd: string, home?: string): Promise<Session[]> {
+/**
+ * Every checkpoint for the Git repository containing `cwd`, newest first,
+ * across its linked worktrees. Repository identity is the Git common
+ * directory, so independent clones and unrelated repositories never match.
+ * A legacy checkpoint without that identity matches only its own path.
+ */
+export async function listRepositorySessions(
+  cwd: string,
+  opts: { home?: string } = {},
+): Promise<Session[]> {
   const repoPath = (await findRepoRoot(cwd)) ?? path.resolve(cwd);
   const repoId = await findRepoId(repoPath);
-  const repos = await listRepos({ home, all: true });
+  const repos = await listRepos({ home: opts.home, all: true });
   return repos
     .flatMap((repo) => repo.sessions)
     .filter((candidate) =>
@@ -39,7 +48,7 @@ export async function listHandoffTasks(
   cwd: string,
   opts: { home?: string } = {},
 ): Promise<HandoffTask[]> {
-  const sessions = await sessionsForRepository(cwd, opts.home);
+  const sessions = await listRepositorySessions(cwd, opts);
   const seen = new Set<string | null>();
   const tasks: HandoffTask[] = [];
   for (const session of sessions) {
@@ -60,7 +69,8 @@ export async function listHandoffTasks(
 /** Append one tagged revision; a supplied expected id prevents stale agent writes. */
 export async function appendTaskCheckpoint(
   state: CapturedState,
-  extra: Pick<Session, "analysis" | "analysisError" | "trigger" | "tag" | "actor">,
+  extra: Pick<Session, "analysis" | "analysisError" | "trigger" | "tag" | "actor"> &
+    Pick<Session, "analysisStatus">,
   opts: { home?: string; expectedCheckpointId?: string; now?: Date } = {},
 ): Promise<{ session: Session; file: string }> {
   const tag = extra.tag?.trim();
@@ -70,7 +80,7 @@ export async function appendTaskCheckpoint(
     identity,
     tag,
     async () => {
-      const latest = (await sessionsForRepository(state.repoPath, opts.home)).find(
+      const latest = (await listRepositorySessions(state.repoPath, { home: opts.home })).find(
         (session) => session.tag === tag,
       );
       if (
@@ -111,6 +121,8 @@ export interface Handoff {
   developerNote: string | null;
   analysis: Analysis | null;
   analysisError: string | null;
+  /** Present only on checkpoints explicitly saved without model analysis. */
+  analysisStatus?: "local-only";
   capturedOutputTail: string | null;
   changedFiles: string[];
   diffTruncated: boolean;
@@ -147,7 +159,7 @@ export async function loadHandoff(
   opts: { home?: string } = {},
 ): Promise<Handoff | null> {
   const repoPath = (await findRepoRoot(cwd)) ?? path.resolve(cwd);
-  const session = (await sessionsForRepository(cwd, opts.home)).find(
+  const session = (await listRepositorySessions(cwd, opts)).find(
     (candidate) => tag === undefined || candidate.tag === tag,
   );
   if (!session) return null;
@@ -173,6 +185,7 @@ export async function loadHandoff(
     developerNote: session.note,
     analysis: session.analysis,
     analysisError: session.analysisError,
+    ...(session.analysisStatus ? { analysisStatus: session.analysisStatus } : {}),
     capturedOutputTail: output ? output.slice(-2000) : null,
     changedFiles: session.recentFiles.filter((f) => f.inGit).map((f) => f.path),
     diffTruncated: session.git.diffTruncated || session.git.stagedDiffTruncated,
@@ -194,8 +207,15 @@ export function formatHandoff(handoff: Handoff): string {
     `Saved: ${handoff.savedAt} by ${handoff.actor} (${handoff.source})`,
     `Checkpoint: ${handoff.checkpointId}`,
     `Repository: ${handoff.repository.savedPath}`,
-    `Current location: ${handoff.repository.currentPath}`,
-    `Git: ${handoff.repository.savedBranch} ${handoff.repository.savedHead ?? "unknown HEAD"}`,
+    ...(handoff.repository.currentPath !== handoff.repository.savedPath
+      ? [`Current location: ${handoff.repository.currentPath}`]
+      : []),
+    `Saved Git: ${handoff.repository.savedBranch || "(no branch)"} ${handoff.repository.savedHead ?? "unknown HEAD"}`,
+    ...(handoff.verification.status === "changed"
+      ? [
+          `Current Git: ${handoff.repository.currentBranch || "(no branch)"} ${handoff.repository.currentHead ?? "unknown HEAD"}`,
+        ]
+      : []),
     `Verification: ${handoff.verification.status}`,
   ];
   for (const reason of handoff.verification.reasons) out.push(`- ${reason}`);
@@ -226,7 +246,15 @@ export function formatHandoff(handoff: Handoff): string {
     if (a.ruled_out.length) out.push("Ruled out:", ...a.ruled_out.map((x) => `- ${x}`));
     if (a.working_set.length) out.push("Working set:", ...a.working_set.map((x) => `- ${x}`));
   } else {
-    out.push("", "## Analysis unavailable", handoff.analysisError ?? "No analysis was recorded.");
+    out.push(
+      "",
+      handoff.analysisStatus === "local-only"
+        ? "## Model analysis intentionally disabled (local only)"
+        : "## Analysis unavailable",
+      handoff.analysisStatus === "local-only"
+        ? "Developer note and Git state were saved."
+        : (handoff.analysisError ?? "No analysis was recorded."),
+    );
   }
   if (handoff.changedFiles.length)
     out.push("", "## Captured changed files", ...handoff.changedFiles.map((x) => `- ${x}`));

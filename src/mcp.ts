@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
@@ -22,9 +23,19 @@ async function scopedRepository(defaultDirectory: string, requested?: string): P
   return target;
 }
 
+/** Reported to MCP clients; read from package.json like `--version`, so it cannot drift. */
+function packageVersion(): string {
+  try {
+    const pkg = createRequire(import.meta.url)("../package.json") as { version?: string };
+    return pkg.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
 /** The configured directory is a default; either agent may pass a repository explicitly. */
 export function createHandoffServer(defaultDirectory: string): McpServer {
-  const server = new McpServer({ name: "wherewasi", version: "0.1.0" });
+  const server = new McpServer({ name: "wherewasi", version: packageVersion() });
   const repository = z
     .string()
     .refine(path.isAbsolute, "repository must be an absolute path")

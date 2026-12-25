@@ -1,6 +1,6 @@
 {
   "name": "wherewasi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Save and restore your mental context across interruptions. Captures why you had those files open, not just which ones.",
   "keywords": [
     "cli",
@@ -41,7 +41,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepublishOnly": "npm run build"
+    "prepack": "node scripts/check-package.mjs --tools && npm run build && node scripts/check-package.mjs",
+    "smoke:pack": "node scripts/smoke-pack.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.117.1",

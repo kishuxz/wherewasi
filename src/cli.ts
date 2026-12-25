@@ -37,7 +37,12 @@ import {
   splitWorkingSetEntry,
 } from "./format.js";
 import { formatStatus, toRow } from "./status.js";
-import { appendTaskCheckpoint, formatHandoff, loadHandoff } from "./handoff.js";
+import {
+  appendTaskCheckpoint,
+  formatHandoff,
+  listRepositorySessions,
+  loadHandoff,
+} from "./handoff.js";
 import {
   hasHostedConsent,
   hostedDestination,
@@ -282,17 +287,16 @@ async function cmdPause(
 
   const selection = selectProvider(process.env);
   const hasKey = selection.provider !== null;
+  const localOnly = opts.localOnly === true || process.env["WHEREWASI_LOCAL_ONLY"] === "1";
 
   // Read before this pause is written, so the first pause on a machine still
   // counts as a first run. Only needed on the keyless path.
-  const sessionsExisted = hasKey || opts.auto || (await hasAnySession());
+  const sessionsExisted = hasKey || opts.auto || localOnly || (await hasAnySession());
 
   let withheld: string | null = null;
   const destination = selection.provider ? hostedDestination(selection.provider) : null;
   const consentScope = stateWithSession.repoId ?? stateWithSession.repoPath;
-  if (destination && (opts.localOnly || process.env["WHEREWASI_LOCAL_ONLY"] === "1")) {
-    withheld = "hosted analysis disabled; raw state saved locally";
-  } else if (destination && !(await hasHostedConsent(destination, consentScope))) {
+  if (!localOnly && destination && !(await hasHostedConsent(destination, consentScope))) {
     if (opts.auto || !process.stdin.isTTY) {
       withheld =
         "hosted analysis withheld until you review its prompt in an interactive `wherewasi pause`";
@@ -320,18 +324,21 @@ async function cmdPause(
     }
   }
 
-  if (hasKey && !withheld && !opts.auto) {
+  if (hasKey && !withheld && !localOnly && !opts.auto) {
     process.stderr.write(
       paint(`  reconstructing context via ${selection.provider!.model}…\n`, "dim"),
     );
   }
 
-  const { analysis, error } = withheld
-    ? { analysis: null, error: withheld }
-    : await analyze(stateWithSession, { provider: selection.provider, transcript });
+  const { analysis, error } = localOnly
+    ? { analysis: null, error: null }
+    : withheld
+      ? { analysis: null, error: withheld }
+      : await analyze(stateWithSession, { provider: selection.provider, transcript });
   const checkpoint = {
     analysis,
     analysisError: error,
+    ...(localOnly ? { analysisStatus: "local-only" as const } : {}),
     trigger: (opts.auto ? "auto" : "manual") as Session["trigger"],
     ...(tag ? { tag } : {}),
     ...(actor ? { actor: actor as Session["actor"] } : {}),
@@ -355,6 +362,27 @@ async function cmdPause(
   }
   say("\n");
 
+  if (localOnly) {
+    const safeTag = tag && /^[A-Za-z0-9._-]+$/.test(tag) ? tag : null;
+    const title = tag ? ` · ${tag.replace(/\p{Cc}/gu, "?")}` : "";
+    say(`  ${paint("✓", "green")} Checkpoint saved${title}\n\n`);
+    say(`    Branch     ${stored.git.branch || "(no branch)"}\n`);
+    say(
+      `    Changed    ${stored.recentFiles.length} file${stored.recentFiles.length === 1 ? "" : "s"}\n`,
+    );
+    say("    Mode       Local only (model analysis intentionally disabled)\n");
+    say(`    Duration   ${totalMs}ms\n`);
+    if (safeTag) {
+      say(`\n    Resume     wherewasi resume ${safeTag}\n`);
+      say(`    Handoff    wherewasi handoff ${safeTag}\n`);
+    } else if (!tag) {
+      say("\n    Resume     wherewasi resume\n");
+      say("    Handoff    wherewasi handoff\n");
+    }
+    say("\n");
+    return;
+  }
+
   if (analysis) {
     // One sentence only — you are being interrupted, not reading a report.
     const gist = analysis.summary.split(/(?<=\.)\s/)[0] ?? analysis.summary;
@@ -364,6 +392,7 @@ async function cmdPause(
       `  ${paint("✓", "green")} State saved (${stored.recentFiles.length} recent file${stored.recentFiles.length === 1 ? "" : "s"}, ${stored.git.branch || "no branch"}).\n`,
     );
     if (!hasKey) {
+      say(`    ${paint(`Analysis unavailable: ${error}`, "yellow")}\n`);
       // Checked before this pause is counted, so the first pause on a machine
       // is the one that gets the full setup block.
       say(keylessGuidance({ firstRun: !sessionsExisted }));
@@ -438,10 +467,34 @@ async function cmdResume(tag: string | undefined, opts: { open?: boolean }): Pro
   if (opts.open) await openWorkingSet(session);
 }
 
-async function cmdList(): Promise<void> {
+const LIST_LIMIT = 10;
+
+async function cmdList(opts: { allWorktrees?: boolean }): Promise<void> {
   const repoPath = await resolveRepoPath();
-  const sessions = await listSessions(repoPath, { limit: 10 });
-  process.stdout.write(formatList(sessions));
+  if (opts.allWorktrees) {
+    // The same repository identity `handoff` uses, so every tag shown here
+    // can be read with `wherewasi handoff <tag>` from this worktree.
+    const sessions = (await listRepositorySessions(repoPath)).slice(0, LIST_LIMIT);
+    const missing = new Set<string>();
+    for (const saved of new Set(sessions.map((s) => s.repoPath))) {
+      if (saved !== repoPath && !(await repoExists(saved))) missing.add(saved);
+    }
+    process.stdout.write(
+      formatList(sessions, {
+        worktreeOf: (s) =>
+          s.repoPath === repoPath
+            ? "(this worktree)"
+            : `${s.repoPath}${missing.has(s.repoPath) ? " (missing)" : ""}`,
+      }),
+    );
+    return;
+  }
+  const sessions = await listSessions(repoPath, { limit: LIST_LIMIT });
+  // Only an empty worktree pays for the repository-wide scan, to point at it.
+  const elsewhere = sessions.length
+    ? 0
+    : (await listRepositorySessions(repoPath)).filter((s) => s.repoPath !== repoPath).length;
+  process.stdout.write(formatList(sessions, { elsewhere }));
 }
 
 async function repoExists(repoPath: string | null): Promise<boolean> {
@@ -662,14 +715,11 @@ const program = new Command();
 program
   .name("wherewasi")
   .description(
-    [
-      "Save and restore your mental context across interruptions.",
-      "",
-      "Sessions are stored on this machine only, under ~/.wherewasi.",
-      "`pause` makes one call to whichever OpenAI-compatible endpoint you",
-      "configure; `resume` and `list` make none. Point WHEREWASI_BASE_URL at a",
-      "local model (e.g. http://localhost:11434/v1) and nothing leaves at all.",
-    ].join("\n"),
+    "Git-aware development checkpoints for task recovery across coding agents and linked Git worktrees. Save locally with --local-only or WHEREWASI_LOCAL_ONLY=1. Checkpoints stay on this machine under ~/.wherewasi; optional model analysis uses your configured endpoint. See the README for model setup.",
+  )
+  .addHelpText(
+    "after",
+    '\nExamples:\n  wherewasi pause --local-only --tag auth-fix "Next: test refresh failures"\n  wherewasi resume auth-fix\n  wherewasi list --all-worktrees\n  wherewasi handoff auth-fix --json\n',
   )
   .version(readVersion());
 
@@ -686,7 +736,7 @@ program
   .option("--with-session", "include recent Claude Code turns for this repo")
   .option("--with-thinking", "also include assistant reasoning (implies --with-session)")
   .option("--no-thinking", "exclude assistant reasoning even if enabled in the environment")
-  .option("--local-only", "save raw state without sending it to a hosted model")
+  .option("--local-only", "save a checkpoint without model analysis")
   .option("--auto", "triggered automatically: print nothing, debounce, never fail", false)
   .description("capture what you were working on, and why")
   .action(
@@ -805,9 +855,13 @@ program
 
 program
   .command("list")
-  .description("list recent pauses for this repo")
-  .action(async () => {
-    await cmdList();
+  .option(
+    "--all-worktrees",
+    "include checkpoints from every linked worktree of this repository, as handoff sees them",
+  )
+  .description("list recent pauses for this worktree")
+  .action(async (opts: { allWorktrees?: boolean }) => {
+    await cmdList(opts);
   });
 
 program.parseAsync(process.argv).catch((err: unknown) => {
