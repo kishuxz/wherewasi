@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/client";
@@ -45,6 +46,8 @@ describe("MCP task handoffs", () => {
     });
     await client.connect(transport);
     cleanups.push(() => client.close());
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+    expect(client.getServerVersion()).toMatchObject({ name: "wherewasi", version: pkg.version });
     const listed = await client.listTools();
     expect(listed.tools.map((tool) => tool.name)).toEqual([
       "list_tasks",
