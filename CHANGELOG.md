@@ -6,8 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - Not yet released
+
+<!-- Set the date when 0.2.0 is published to npm. -->
+
 ### Added
 
+- `list --all-worktrees` shows checkpoints from every linked worktree of the repository, matching what `handoff` can read, and marks removed worktrees. Plain `list` stays scoped to the current worktree, but when it is empty and sibling worktrees have checkpoints it says so instead of looking empty.
+- `pnpm run smoke:pack` packs the real tarball, checks its contents, installs it with lifecycle scripts disabled and exercises the installed binary, including linked-worktree discovery.
 - MCP `update_task` appends an explicit agent checkpoint using the `checkpointId` from `get_handoff`; stale updates fail, and simultaneous writes to the same task are serialized across linked worktrees.
 - First hosted analysis previews its exact prompt in an interactive terminal and requires endpoint-specific approval; headless and automatic captures save raw state until approved. `pause --local-only` and `WHEREWASI_LOCAL_ONLY=1` suppress hosted analysis.
 - `privacy [--fix-permissions]` audits and optionally tightens modes of existing checkpoint files and directories, skipping symlinks.
@@ -18,6 +24,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Explicit local-only checkpoints now report intentional model omission without an API key warning; `handoff --json` adds optional `analysisStatus` for new local-only saves. Human handoff compares saved and current Git branches and revisions, and empty worktree wording names the actual scope.
+- `npm pack` and `npm publish` now build through `prepack` and fail if TypeScript is missing or the build is incomplete. A fresh checkout previously packed a tarball with no `dist/`, whose installed command did not exist. The redundant `prepublishOnly` build is removed because `publish` runs `prepack`.
+- Installation docs describe what works before an npm release: running a source checkout through `node "$WHEREWASI_CLI"` from any repository, or installing a locally packed tarball as the `wherewasi` command. The README's first command no longer implies `npx wherewasi` works today, and npm commands are marked as pending publication.
+
+- The MCP server reports the package version to clients instead of a hardcoded `0.1.0`.
 - Model analysis now rejects bare `working_set` filenames without reasons, a concrete weak-model failure, while retaining the raw checkpoint.
 - Large diffs now sample file sections across the full change and report omitted file counts in `resume` and `handoff`.
 - Redaction now covers common database connection URLs, private-key blocks, and credential-file paths in stored checkpoints and model prompts.
@@ -59,5 +70,9 @@ First release.
 - Requires Node 20+.
 - Known limits are documented in the [README](https://github.com/kishuxz/wherewasi#known-limits), each linking the open issue tracking it.
 
-[unreleased]: https://github.com/kishuxz/wherewasi/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/kishuxz/wherewasi/releases/tag/v0.1.0
+<!--
+No Git tags or GitHub releases exist yet (checked 2026-12-25), so version
+headings are not linked. When v0.2.0 is tagged, add:
+[unreleased]: https://github.com/kishuxz/wherewasi/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/kishuxz/wherewasi/releases/tag/v0.2.0
+-->
